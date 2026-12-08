@@ -342,6 +342,38 @@ def test_cell_net_only_trains_on_levels_about_whole_objects_changing_colour():
     assert not agent.cell_learner.ready
 
 
+def test_winning_click_is_rebuilt_from_the_same_place_in_the_same_state():
+    """The winning frame is never shown. A tile that toggles must be rebuilt from its state before the click."""
+    from agent.general_agent import Step
+
+    def screen(*colours):                          # one 6x6 tile per colour
+        frame = np.full((64, 64), 4, np.uint8)
+        for i, colour in enumerate(colours):
+            frame[10:16, 10 + 10 * i:16 + 10 * i] = colour
+        return frame
+
+    agent = GeneralAgent(card_id="local", game_id="test", agent_name="test", ROOT_URL="http://localhost",
+                         record=False, arc_env=None)
+    mask = np.zeros((64, 64), bool)
+    first, second = (12, 12), (22, 12)
+
+    # toggle: the latest click here was 9 -> 8, but the tile is 8 now, so the older 8 -> 9 click is the evidence
+    agent.history = [Step(screen(8, 9), first, screen(9, 9), 1), Step(screen(9, 9), first, screen(8, 9), 1)]
+    assert (agent._after_click(screen(8, 9), first, mask) == screen(9, 9)).all()
+    assert (agent._after_click(screen(9, 9), first, mask) == screen(8, 9)).all()
+
+    # three colours, 9 -> 8 -> 12: this tile was never clicked while it was 8, but another one was
+    agent.history = [Step(screen(9, 8), second, screen(9, 12), 1), Step(screen(9, 12), first, screen(8, 12), 1)]
+    assert (agent._after_click(screen(8, 12), first, mask) == screen(12, 12)).all()
+
+    # a tile that was never clicked at all
+    agent.history = [Step(screen(9, 9), second, screen(9, 8), 1)]
+    assert (agent._after_click(screen(9, 8), first, mask) == screen(8, 8)).all()
+
+    # no click showed what this colour turns into: leave the screen as it is
+    assert (agent._after_click(screen(12, 8), first, mask) == screen(12, 8)).all()
+
+
 def test_click_game_falls_back_to_the_general_explorer():
     """A game without arrow keys (ft09) must not crash: the agent hands over to GeneralAgent."""
     import arc_agi

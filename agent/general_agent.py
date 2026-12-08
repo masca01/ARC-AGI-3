@@ -447,23 +447,26 @@ class GeneralAgent(Agent):
     def _after_click(self, last: np.ndarray, action: ActionKey, mask: np.ndarray) -> np.ndarray:
         """The frame a winning click produced is never shown: the next level comes instead."""
         final = last.copy()
-        same = next((s for s in reversed(self.history) if s.action == action and (s.before != s.after).any()), None)
-        if same is not None:
-            moved = (same.before != same.after) & ~mask
-            for colour in np.unique(same.before[moved]):       # the same place reacts the same way
-                wanted = moved & (same.before == colour)
-                final[wanted & (final == colour)] = same.after[wanted][0]
-                others = wanted & (final != same.after[wanted][0])
-                final[others] = colour
-            return final
-        changes = {(int(a), int(b)) for s in self.history for a, b in zip(s.before[s.before != s.after],
-                                                                          s.after[s.before != s.after])}
-        x, y = action
-        clicked = next((t for t in objects(last, mask) if t.pixels[y, x]), None)
-        if clicked is not None:
-            next_colour = next((b for a, b in changes if a == clicked.kind[0]), None)
-            if next_colour is not None:
-                final[clicked.pixels] = next_colour
+        clicks = [(s, (s.before != s.after) & ~mask) for s in reversed(self.history) if isinstance(s.action, tuple)]
+        here = [(s, moved) for s, moved in clicks if s.action == action and moved.any()]
+        for s, moved in here:                  # the same place, looking as it does now, reacts the same way
+            if (s.before[moved] == last[moved]).all():
+                final[moved] = s.after[moved]
+                return final
+        # never clicked while it looked like this: each colour turns into what it mostly turned into on this level
+        turns = Counter(pair for s, moved in clicks
+                        for pair in set(zip(s.before[moved].tolist(), s.after[moved].tolist())))
+        if here:
+            region = here[0][1]
+        else:
+            x, y = action
+            region = next((t.pixels for t in objects(last, mask) if t.pixels[y, x]), None)
+            if region is None:
+                return final
+        for colour in np.unique(last[region]):
+            options = [(count, after) for (before, after), count in turns.items() if before == colour]
+            if options:
+                final[region & (last == colour)] = max(options)[1]
         return final
 
     def _value(self, key: bytes) -> float:
